@@ -18,6 +18,7 @@ jobs:
           mkdir -p ~/.android
           echo "$KEY" | base64 -d > ~/.android/debug.keystore
           keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep SHA1
+          echo "KEY_ALIAS=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android | sed -n 's/^Alias name: //p' | head -1)" >> "$GITHUB_ENV"
       - name: Create Android project
         working-directory: mobile
         run: |
@@ -25,12 +26,23 @@ jobs:
           npm i @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
           npx cap add android
           J=android/app/src/main/java/aster/app
-          cp AsterIconPlugin.java AsterGoogleAuthPlugin.java $J/
+          cp AsterIconPlugin.java AsterGoogleAuthPlugin.java AsterUpdatePlugin.java $J/
           cat >> android/app/build.gradle <<'GRADLE'
           dependencies {
               implementation 'androidx.credentials:credentials:1.3.0'
               implementation 'androidx.credentials:credentials-play-services-auth:1.3.0'
               implementation 'com.google.android.libraries.identity.googleid:googleid:1.1.1'
+          }
+          // sign with our own key, not one generated on the build machine
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile file("${System.getProperty('user.home')}/.android/debug.keystore")
+                      storePassword 'android'
+                      keyAlias System.getenv('KEY_ALIAS')
+                      keyPassword 'android'
+                  }
+              }
           }
           GRADLE
           cat > $J/MainActivity.java <<'JAVA'
@@ -42,6 +54,7 @@ jobs:
             public void onCreate(Bundle state) {
               registerPlugin(AsterIconPlugin.class);
               registerPlugin(AsterGoogleAuthPlugin.class);
+              registerPlugin(AsterUpdatePlugin.class);
               super.onCreate(state);
               getBridge().getWebView().setDownloadListener((url, agent, disposition, type, size) ->
                 startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))));
@@ -63,8 +76,26 @@ jobs:
               <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
           </activity-alias>
           '''
+          s=s.replace('<application','<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application',1)
           s=s.replace('</application>',alias('IconClassic','ic_classic','true')+alias('IconXmas','ic_xmas','false')+'</application>')
           open(p,'w').write(s)
+          PY
+          # plain dark native splash instead of the Capacitor logo
+          find android/app/src/main/res -name 'splash.png' -delete
+          mkdir -p android/app/src/main/res/drawable
+          echo '<shape xmlns:android="http://schemas.android.com/apk/res/android"><solid android:color="#161317"/></shape>' > android/app/src/main/res/drawable/splash.xml
+          # smooth rounded corners for both launcher icons
+          pip install -q pillow
+          python3 - <<'PY'
+          import glob
+          from PIL import Image, ImageDraw
+          for p in glob.glob('android/app/src/main/res/mipmap-*/ic_classic.png') + glob.glob('android/app/src/main/res/mipmap-*/ic_xmas.png'):
+              im = Image.open(p).convert('RGBA')
+              big = (im.width * 4, im.height * 4)
+              m = Image.new('L', big, 0)
+              ImageDraw.Draw(m).rounded_rectangle((0, 0, big[0] - 1, big[1] - 1), radius=int(big[0] * 0.23), fill=255)
+              im.putalpha(m.resize(im.size, Image.LANCZOS))
+              im.save(p)
           PY
           npx cap sync android
           N=$(grep -o 'AsterApp/[0-9]*' capacitor.config.json | cut -d/ -f2)
@@ -72,6 +103,13 @@ jobs:
       - name: Build
         working-directory: mobile/android
         run: ./gradlew assembleDebug
+      - name: Check signature
+        working-directory: mobile/android
+        run: |
+          A=$(keytool -printcert -jarfile app/build/outputs/apk/debug/app-debug.apk | grep -m1 'SHA1:' | awk '{print $2}')
+          B=$(keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep -m1 'SHA1:' | awk '{print $2}')
+          echo "APK $A / key $B"
+          [ -n "$A" ] && [ "$A" = "$B" ]
       - uses: actions/upload-artifact@v4
         with:
           name: aster-apk

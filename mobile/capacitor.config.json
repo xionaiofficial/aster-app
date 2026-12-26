@@ -1,0 +1,9 @@
+{
+  "appId": "aster.app",
+  "appName": "Aster",
+  "webDir": "www",
+  "appendUserAgent": "AsterApp/1",
+  "server": {
+    "url": "https://aster.xionai.workers.dev"
+  }
+}

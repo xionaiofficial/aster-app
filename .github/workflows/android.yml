@@ -3,6 +3,8 @@ on: workflow_dispatch
 jobs:
   apk:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,3 +66,10 @@ jobs:
         with:
           name: aster-apk
           path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          N=$(grep -o 'AsterApp/[0-9]*' mobile/capacitor.config.json | cut -d/ -f2)
+          cp mobile/android/app/build/outputs/apk/debug/app-debug.apk aster.apk
+          gh release create "v$N" aster.apk --title "Aster $N" --generate-notes

@@ -48,6 +48,8 @@ jobs:
           s=open(p).read()
           s,n=re.subn(r'\s*<intent-filter>(?:(?!</intent-filter>).)*?category\.LAUNCHER.*?</intent-filter>','',s,flags=re.S)
           assert n==1
+          s,k=re.subn(r'android:(icon|roundIcon)="@mipmap/ic_launcher(_round)?"',r'android:\1="@mipmap/ic_classic"',s)
+          assert k==2
           def alias(name,icon,on):
               return f'''<activity-alias android:name=".{name}" android:targetActivity=".MainActivity" android:icon="@mipmap/{icon}" android:roundIcon="@mipmap/{icon}" android:exported="true" android:enabled="{on}">
               <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
